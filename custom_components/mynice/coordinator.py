@@ -15,6 +15,7 @@ from .api import NhkClient, NiceApiError, NiceCloud, parse_door_statuses
 from .const import (
     KEEPALIVE_INTERVAL,
     RECONNECT_BACKOFF,
+    STALE_TIMEOUT,
     SIGNAL_AVAILABLE,
     SIGNAL_STATE,
 )
@@ -142,20 +143,37 @@ class NiceHub:
                 if await self._connect_all() == 0:
                     raise NiceApiError("no accessories connected")
                 last_ka = monotonic()
+                # mac -> last time a valid (non-error) frame came back for it.
+                # The proxy can keep the TCP socket open while the session with
+                # the door is dead; without this watchdog we'd wait forever.
+                last_rx = {mac: last_ka for mac in self._client.sessions}
                 while not self._stopping:
                     frame = await self._client.read_frame(timeout=5.0)
                     if frame:
+                        mac = self._client.route(frame)
                         if "<Error" in frame:
                             _LOGGER.debug("NHK error frame: %s", frame.strip())
-                        mac = self._client.route(frame)
-                        if mac:
+                        elif mac:
+                            last_rx[mac] = monotonic()
                             statuses = parse_door_statuses(frame)
                             if statuses:
                                 self._publish(mac, statuses)
-                    if monotonic() - last_ka >= KEEPALIVE_INTERVAL:
+                    now = monotonic()
+                    stale = [m for m, t in last_rx.items() if now - t > STALE_TIMEOUT]
+                    if stale:
+                        _LOGGER.warning(
+                            "Nice: no reply from %s for %.0fs, reconnecting",
+                            ", ".join(stale),
+                            STALE_TIMEOUT,
+                        )
+                        raise NiceApiError(
+                            f"no reply from {', '.join(stale)} for "
+                            f"{STALE_TIMEOUT:.0f}s, reconnecting"
+                        )
+                    if now - last_ka >= KEEPALIVE_INTERVAL:
                         for mac in list(self._client.sessions):
                             await self._client.send_status(mac)
-                        last_ka = monotonic()
+                        last_ka = now
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001

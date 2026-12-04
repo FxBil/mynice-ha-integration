@@ -49,4 +49,8 @@ SIGNAL_AVAILABLE = f"{DOMAIN}_avail_{{}}"
 # Timings.
 KEEPALIVE_INTERVAL = 25.0  # seconds; proxy drops idle sockets
 RECONNECT_BACKOFF = 5.0  # seconds between socket reconnect attempts
+# If an accessory session has not answered (no valid frame) for this long, the
+# socket is considered half-dead and everything is reconnected. Must exceed
+# KEEPALIVE_INTERVAL so one missed reply is tolerated.
+STALE_TIMEOUT = 2 * KEEPALIVE_INTERVAL + 10.0
 DEVICE_CACHE_TTL = 6 * 3600  # device structure rarely changes
