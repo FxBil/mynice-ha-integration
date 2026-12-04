@@ -414,9 +414,17 @@ class NhkClient:
             resp = await self.read_frame(15)
             if resp is None:
                 raise NiceApiError(f"NHK CONNECT timeout for {mac}")
-            sc = _attr(resp, "sc")
+            # The session id lives on the <Authentication> element; the
+            # <Response> id is only the echo of our request id (always 1).
+            m = re.search(r"<Authentication\b[^>]*>", resp)
+            auth = m.group(0) if m else resp
+            sc = _attr(auth, "sc")
             if sc is not None:
-                sess.derive(sc, cc, int(_attr(resp, "id")))
+                _LOGGER.debug("NHK CONNECT reply for %s: %s", mac, resp.strip())
+                sid = re.search(r'\bid\s*=\s*"(\d+)"', auth) if m else None
+                if sid is None:
+                    sid = re.search(r'\bid\s*=\s*"(\d+)"', resp)
+                sess.derive(sc, cc, int(sid.group(1)))
                 self.sessions[mac] = sess
                 _LOGGER.debug("NHK session up for %s (id %s)", mac, sess.session_id)
                 return sess
