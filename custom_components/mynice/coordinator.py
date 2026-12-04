@@ -150,14 +150,18 @@ class NiceHub:
                 while not self._stopping:
                     frame = await self._client.read_frame(timeout=5.0)
                     if frame:
-                        mac = self._client.route(frame)
-                        if "<Error" in frame:
+                        is_error = "<Error" in frame
+                        if is_error:
                             _LOGGER.debug("NHK error frame: %s", frame.strip())
-                        elif mac:
-                            last_rx[mac] = monotonic()
+                        mac = self._client.route(frame)
+                        if mac:
                             statuses = parse_door_statuses(frame)
                             if statuses:
                                 self._publish(mac, statuses)
+                            # A frame carrying a door status proves the session
+                            # is alive even if it also contains an Error tag.
+                            if statuses or not is_error:
+                                last_rx[mac] = monotonic()
                     now = monotonic()
                     stale = [m for m, t in last_rx.items() if now - t > STALE_TIMEOUT]
                     if stale:
